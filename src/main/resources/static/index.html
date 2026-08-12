@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GameFlix</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #151515;
+            color: white;
+            margin: 0;
+        }
+        header {
+            background: #0b0b0b;
+            padding: 18px 40px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        h1 { color: #e50914; margin: 0; }
+        main { max-width: 1000px; margin: 30px auto; padding: 0 20px; }
+        .panel, .game-card {
+            background: #242424;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 18px;
+        }
+        input {
+            display: block;
+            width: 100%;
+            box-sizing: border-box;
+            padding: 10px;
+            margin: 8px 0 12px;
+        }
+        button {
+            background: #e50914;
+            color: white;
+            border: none;
+            padding: 10px 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 8px;
+        }
+        button.secondary { background: #555; }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 16px;
+        }
+        .game-card { margin: 0; }
+        .muted { color: #bbb; }
+        .success { color: #70db70; }
+        .error { color: #ff7777; }
+        .hidden { display: none; }
+        nav button { margin-left: 8px; }
+    </style>
+</head>
+<body>
+<header>
+    <h1>GameFlix</h1>
+    <nav id="nav" class="hidden">
+        <span id="welcomeUser"></span>
+        <button onclick="showCatalog()">Game Catalog</button>
+        <button onclick="showMyList()">My List</button>
+        <button class="secondary" onclick="logout()">Logout</button>
+    </nav>
+</header>
+
+<main>
+    <section id="authSection">
+        <div class="panel">
+            <h2>Login</h2>
+            <input id="loginUsername" placeholder="Username">
+            <input id="loginPassword" type="password" placeholder="Password">
+            <button onclick="login()">Login</button>
+            <p id="loginMessage"></p>
+        </div>
+
+        <div class="panel">
+            <h2>Create Account</h2>
+            <input id="registerUsername" placeholder="Username">
+            <input id="registerPassword" type="password" placeholder="Password">
+            <button onclick="register()">Register</button>
+            <p id="registerMessage"></p>
+        </div>
+    </section>
+
+    <section id="appSection" class="hidden">
+        <div id="catalogView">
+            <h2>Game Catalog</h2>
+            <p class="muted">Browse games and add them to your personal list.</p>
+            <div id="gameGrid" class="grid"></div>
+        </div>
+
+        <div id="myListView" class="hidden">
+            <h2>My List</h2>
+            <p class="muted">Games saved by the currently logged-in user.</p>
+            <div id="favoriteGrid" class="grid"></div>
+        </div>
+    </section>
+</main>
+
+<script>
+    let currentUser = localStorage.getItem("gameflixUser");
+
+    async function register() {
+        const username = document.getElementById("registerUsername").value.trim();
+        const password = document.getElementById("registerPassword").value;
+        const message = document.getElementById("registerMessage");
+
+        const response = await fetch("/register", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username, password })
+        });
+
+        const data = await response.json();
+        message.textContent = data.message;
+        message.className = response.ok ? "success" : "error";
+
+        if (response.ok) {
+            document.getElementById("loginUsername").value = username;
+        }
+    }
+
+    async function login() {
+        const username = document.getElementById("loginUsername").value.trim();
+        const password = document.getElementById("loginPassword").value;
+        const message = document.getElementById("loginMessage");
+
+        const response = await fetch("/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username, password })
+        });
+
+        const data = await response.json();
+        message.textContent = data.message;
+        message.className = response.ok ? "success" : "error";
+
+        if (response.ok) {
+            currentUser = username;
+            localStorage.setItem("gameflixUser", username);
+            openApp();
+        }
+    }
+
+    function openApp() {
+        document.getElementById("authSection").classList.add("hidden");
+        document.getElementById("appSection").classList.remove("hidden");
+        document.getElementById("nav").classList.remove("hidden");
+        document.getElementById("welcomeUser").textContent = "Hello, " + currentUser;
+        showCatalog();
+    }
+
+    function logout() {
+        currentUser = null;
+        localStorage.removeItem("gameflixUser");
+        document.getElementById("authSection").classList.remove("hidden");
+        document.getElementById("appSection").classList.add("hidden");
+        document.getElementById("nav").classList.add("hidden");
+        document.getElementById("loginPassword").value = "";
+    }
+
+    async function showCatalog() {
+        document.getElementById("catalogView").classList.remove("hidden");
+        document.getElementById("myListView").classList.add("hidden");
+        await loadGames();
+    }
+
+    async function showMyList() {
+        document.getElementById("catalogView").classList.add("hidden");
+        document.getElementById("myListView").classList.remove("hidden");
+        await loadFavorites();
+    }
+
+    async function loadGames() {
+        const response = await fetch("/api/games");
+        const games = await response.json();
+        const grid = document.getElementById("gameGrid");
+        grid.innerHTML = "";
+
+        games.forEach(game => {
+            grid.innerHTML += `
+                <div class="game-card">
+                    <h3>${escapeHtml(game.title)}</h3>
+                    <p><strong>Genre:</strong> ${escapeHtml(game.genre)}</p>
+                    <p><strong>Platform:</strong> ${escapeHtml(game.platform)}</p>
+                    <button onclick="addFavorite(${game.id})">Add to My List</button>
+                </div>`;
+        });
+    }
+
+    async function addFavorite(gameId) {
+        const response = await fetch(
+            `/api/favorites?username=${encodeURIComponent(currentUser)}&gameId=${gameId}`,
+            { method: "POST" }
+        );
+        const text = await response.text();
+        alert(text);
+    }
+
+    async function loadFavorites() {
+        const response = await fetch(
+            `/api/favorites?username=${encodeURIComponent(currentUser)}`
+        );
+        const games = await response.json();
+        const grid = document.getElementById("favoriteGrid");
+        grid.innerHTML = "";
+
+        if (games.length === 0) {
+            grid.innerHTML = '<div class="panel"><p>Your list is empty.</p></div>';
+            return;
+        }
+
+        games.forEach(game => {
+            grid.innerHTML += `
+                <div class="game-card">
+                    <h3>${escapeHtml(game.title)}</h3>
+                    <p><strong>Genre:</strong> ${escapeHtml(game.genre)}</p>
+                    <p><strong>Platform:</strong> ${escapeHtml(game.platform)}</p>
+                    <button class="secondary" onclick="removeFavorite(${game.id})">Remove</button>
+                </div>`;
+        });
+    }
+
+    async function removeFavorite(gameId) {
+        const response = await fetch(
+            `/api/favorites?username=${encodeURIComponent(currentUser)}&gameId=${gameId}`,
+            { method: "DELETE" }
+        );
+        const text = await response.text();
+        alert(text);
+        if (response.ok) {
+            await loadFavorites();
+        }
+    }
+
+    function escapeHtml(value) {
+        return String(value)
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll('"', "&quot;")
+            .replaceAll("'", "&#039;");
+    }
+
+    if (currentUser) {
+        openApp();
+    }
+</script>
+</body>
+</html>
